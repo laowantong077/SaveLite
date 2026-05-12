@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="container">
+    <h1>SaveLite</h1>
+    <p class="subtitle">轻量保存当前网页</p>
+
+    <div class="options">
+      <label class="option">
+        <input type="checkbox" id="articleOnly" checked>
+        <span>仅保存正文（标题到正文结束，去掉推荐/页脚等）</span>
+      </label>
+      <label class="option">
+        <input type="checkbox" id="keepImages" checked>
+        <span>保留图片（作为外部链接）</span>
+      </label>
+      <label class="option">
+        <input type="checkbox" id="keepStyles" checked>
+        <span>读模式排版（关=极简 CSS，仅正文模式生效）</span>
+      </label>
+      <label class="option">
+        <input type="checkbox" id="removeAds" checked>
+        <span>去除广告 / 追踪元素</span>
+      </label>
+      <label class="option">
+        <input type="checkbox" id="minify" checked>
+        <span>压缩 HTML</span>
+      </label>
+    </div>
+
+    <button id="saveBtn" class="save-btn">保存网页</button>
+    <div id="status" class="status"></div>
+    <button id="batchBtn" class="save-btn" style="margin-top:8px;background:#2a2d3a;font-size:12px;padding:8px">批量保存模式 →</button>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
