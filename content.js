@@ -48,6 +48,24 @@
     '[orientation="horizontal"]',
     /* WSJ：文末作者简介壳里常夹带「更多文章」缩略图轨道 */
     '[data-testid="author-module-wrapper"]',
+    /* ZeroHedge：文末推荐图、订阅背景、打印/社交图标 */
+    '[class*="Recirculator" i]',
+    'img[class*="Recirculator_image" i]',
+    'img[src*="/styles/teaser_" i]',
+    'img[src*="/images/Backgrounds/newsletter" i]',
+    'img[alt*="Newsletter Background" i]',
+    'img[src*="/images/icons/print-icon" i]',
+    'img[src*="/images/icons/Gettr_Custom_Icon" i]',
+    'img[alt="print-icon" i]',
+    /* CNBC / 财经媒体：内嵌行情K线小部件、视频占位 */
+    '[class*="InteractiveChart-container" i]',
+    '[class*="InteractiveChart-" i]',
+    '[data-test="VideoPlaceHolder"]',
+    '[id*="Placeholder-ArticleBody-Video" i]',
+    '[class*="InlineChart" i]',
+    /* CNBC 文内行情折叠副本（无障碍图表回退块） */
+    'div[role="button"][tabindex] svg title',
+    'img[alt*="hide content" i]',
   ];
 
   function getOptions() {
@@ -128,12 +146,104 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
   }
 
   function removeArticleJunk(root) {
+    removeOfflineWidgetJunk(root);
     ARTICLE_JUNK_SELECTORS.forEach((sel) => {
       try {
         root.querySelectorAll(sel).forEach((el) => el.remove());
       } catch (_) {}
     });
+    removeOfflineWidgetJunk(root);
+    pruneEmptyJunkShells(root);
     stripTrailingPublisherFooterParagraphs(root);
+  }
+
+  function compactText(el) {
+    return String((el && el.textContent) || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function looksLikeMarketQuoteWidget(el) {
+    const t = compactText(el);
+    if (!t) return false;
+    const hasQuoteUi = /(?:WATCHLIST|Quote Details|Data is delayed|Add to Watchlist|关注列表|报价详情|数据延迟)/i.test(t);
+    const hasPriceMove = /\b\d{1,3}(?:,\d{3})*(?:\.\d+)?\b\s*(?:[▼▲]\s*)?[-+]?\d+(?:\.\d+)?\s*\(\s*[-+]?\d+(?:\.\d+)?%\s*\)/.test(t);
+    const hasMarketTerms = /(?:Exchange|Last\s*\||TWD|USD|HKD|CTT|shares? of .*past year|股票.*过去一年)/i.test(t);
+    return hasQuoteUi && (hasPriceMove || hasMarketTerms);
+  }
+
+  function marketWidgetRemovalRoot(el, boundary) {
+    if (!el) return null;
+    const hard = el.closest?.('.savelite-interleaved-visual, figure, [data-test="VideoPlaceHolder"], [id*="Placeholder-ArticleBody-Video" i]');
+    if (hard && hard !== boundary) return hard;
+    let cur = el;
+    for (let i = 0; i < 6 && cur && cur !== boundary && cur.parentElement; i++, cur = cur.parentElement) {
+      const cls = cur.getAttribute?.('class') || '';
+      if (/InteractiveChart|InlineChart|QuoteStrip|QuoteCard|AddToWatchlist/i.test(cls)) return cur;
+      if (looksLikeMarketQuoteWidget(cur)) {
+        const p = cur.parentElement;
+        if (p && p !== boundary && looksLikeMarketQuoteWidget(p)) return p;
+        return cur;
+      }
+    }
+    return el.closest?.('div, section, aside') || el;
+  }
+
+  function removeStockChartFallbacks(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('svg').forEach((svg) => {
+      try {
+        const label = compactText(svg.querySelector('title, desc')) || svg.getAttribute('aria-label') || '';
+        const hasHideToggle = !!svg.parentElement?.querySelector?.('img[alt*="hide content" i]');
+        if (!/Stock Chart Icon/i.test(label) && !hasHideToggle) return;
+        const button = svg.closest('div[role="button"][tabindex], button, [role="button"]') || svg.parentElement;
+        let target = button;
+        const parent = button && button.parentElement;
+        if (parent && parent !== root && (looksLikeMarketQuoteWidget(parent) || parent.querySelector('img[alt*="hide content" i]'))) {
+          target = parent;
+        }
+        if (target && target !== root) target.remove();
+      } catch (_) {}
+    });
+  }
+
+  function removeOfflineWidgetJunk(root) {
+    if (!root || !root.querySelectorAll) return;
+    removeStockChartFallbacks(root);
+    root.querySelectorAll(
+      [
+        '.savelite-interleaved-visual',
+        '[class*="InteractiveChart" i]',
+        '[class*="InlineChart" i]',
+        '[class*="QuoteStrip" i]',
+        '[class*="QuoteCard" i]',
+        '[data-test*="Quote" i]',
+        '[data-module*="Quote" i]',
+      ].join(','),
+    ).forEach((el) => {
+      try {
+        if (!looksLikeMarketQuoteWidget(el)) return;
+        const target = marketWidgetRemovalRoot(el, root);
+        if (target && target !== root) target.remove();
+      } catch (_) {}
+    });
+
+    root.querySelectorAll('[data-test="VideoPlaceHolder"], [id*="Placeholder-ArticleBody-Video" i]').forEach((el) => {
+      try {
+        const t = compactText(el);
+        if (!t || /watch now|立即观看|video|play/i.test(t) || el.querySelector('img, [data-test="PlayButton"]')) el.remove();
+      } catch (_) {}
+    });
+  }
+
+  function pruneEmptyJunkShells(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('.savelite-interleaved-visual, [class*="InteractiveChart" i], [class*="InlineChart" i]').forEach((el) => {
+      try {
+        if (el === root) return;
+        const hasText = compactText(el).length > 0;
+        const hasMedia = !!el.querySelector('img, picture, video, canvas, svg, iframe, object, embed');
+        if (!hasText && !hasMedia) el.remove();
+      } catch (_) {}
+    });
   }
 
   const LAZY_SRCSET_ATTRS = ['data-srcset', 'data-lazy-srcset', 'data-original-set', 'data-src-set'];
@@ -680,6 +790,21 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
       if (el.closest('[data-test="SidebarArticle"], [class*="SidebarArticle" i]')) return true;
       if (el.closest('[data-testid="author-module-wrapper"], [data-testid="author-module-bio"]')) return true;
       if (el.closest('[data-test="GlobalNavigation"], #GlobalNavigation, #nav-menu-article')) return true;
+      if (el.closest('[class*="Recirculator" i], [class*="newsletter" i], [class*="subscribe" i]')) return true;
+      if (
+        el.matches?.(
+          'img[class*="Recirculator_image" i], img[src*="/styles/teaser_" i], img[src*="/images/Backgrounds/newsletter" i], img[src*="/images/icons/print-icon" i], img[src*="/images/icons/Gettr_Custom_Icon" i], img[alt*="Newsletter Background" i], img[alt="print-icon" i]',
+        )
+      ) {
+        return true;
+      }
+      if (
+        el.querySelector?.(
+          'img[class*="Recirculator_image" i], img[src*="/styles/teaser_" i], img[src*="/images/Backgrounds/newsletter" i], img[src*="/images/icons/print-icon" i], img[src*="/images/icons/Gettr_Custom_Icon" i], img[alt*="Newsletter Background" i], img[alt="print-icon" i]',
+        )
+      ) {
+        return true;
+      }
       if (el.querySelector?.('img[class*="Card-media" i]')) return true;
       if (el.matches?.('img[class*="Card-media" i]')) return true;
       if (
@@ -691,6 +816,9 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
       const docUrl = liveRoot.ownerDocument?.URL || liveRoot.ownerDocument?.documentURI || '';
       if (shouldSkipEconomistRecircByAssetDate(el, docUrl)) return true;
       if (el.closest?.('[orientation="horizontal"]')) return true;
+      /* 跳过内嵌行情K线、视频占位 —— 不回收为正文图表 */
+      if (el.matches?.('[class*="InteractiveChart" i], [data-test="VideoPlaceHolder"], [id*="Placeholder-ArticleBody-Video" i]')) return true;
+      if (el.querySelector?.('[class*="InteractiveChart" i], [data-test="VideoPlaceHolder"], [id*="Placeholder-ArticleBody-Video" i]')) return true;
     } catch (_) {}
     return false;
   }
@@ -728,6 +856,14 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
       if (img.closest('nav, footer, [role="contentinfo"], button')) return;
       if (img.matches('[class*="MostPopular-thumbnail" i], .MostPopular-thumbnail')) return;
       if (img.closest('[class*="MostPopular" i], [class*="TrendingNow" i]')) return;
+      if (
+        img.matches(
+          '[class*="Recirculator_image" i], [src*="/styles/teaser_" i], [src*="/images/Backgrounds/newsletter" i], [src*="/images/icons/print-icon" i], [src*="/images/icons/Gettr_Custom_Icon" i], [alt*="Newsletter Background" i], [alt="print-icon" i]',
+        )
+      ) {
+        return;
+      }
+      if (img.closest('[class*="Recirculator" i], [class*="newsletter" i], [class*="subscribe" i]')) return;
       if (/\bCard-media/i.test(img.className || '')) return;
       if (
         img.closest('[class*="Card-" i]') &&
@@ -965,7 +1101,13 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
           w.querySelector(
             '.ArticleBody-articleBody[data-module="ArticleBody"], [data-module="ArticleBody"][id^="RegularArticle-ArticleBody"], [id^="RegularArticle-ArticleBody"][data-module="ArticleBody"]',
           ) ||
-          w.querySelector('img[class*="Card-media" i]')
+          w.querySelector('img[class*="Card-media" i]') ||
+          w.querySelector(
+            'img[class*="Recirculator_image" i], img[src*="/styles/teaser_" i], img[src*="/images/Backgrounds/newsletter" i], img[src*="/images/icons/print-icon" i], img[src*="/images/icons/Gettr_Custom_Icon" i], img[alt*="Newsletter Background" i], img[alt="print-icon" i]',
+          ) ||
+          w.querySelector('[class*="Recirculator" i], [class*="newsletter" i], [class*="subscribe" i]') ||
+          /* CNBC / 财经媒体：内嵌行情K线、视频占位（回补后二次剔除） */
+          w.querySelector('[class*="InteractiveChart" i], [data-test="VideoPlaceHolder"], [id*="Placeholder-ArticleBody-Video" i]')
         ) {
           w.remove();
         }
@@ -1032,6 +1174,8 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
   function tryReadabilityArticle(opts, pageUrl, pageTitle) {
     if (typeof Readability !== 'function') return null;
     const clone = document.cloneNode(true);
+    stripExtensionArtifacts(clone);
+    removeArticleJunk(clone);
     if (opts.keepImages) {
       unlazyMediaInRoot(clone.documentElement);
     }
@@ -1139,6 +1283,7 @@ ${styleBlock}
           doc.querySelectorAll(sel).forEach((el) => el.remove());
         } catch (_) {}
       });
+      removeArticleJunk(doc);
     }
 
     processArticleMedia(doc.documentElement, opts.keepImages);
@@ -1170,6 +1315,7 @@ ${styleBlock}
     });
 
     stripExtensionArtifacts(doc);
+    if (opts.removeAds) removeArticleJunk(doc);
 
     const walker = doc.createTreeWalker(doc.body || doc, NodeFilter.SHOW_COMMENT);
     const comments = [];
