@@ -128,6 +128,30 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     root.querySelectorAll('iframe[src*="chrome-extension:"], iframe[src*="moz-extension:"]').forEach((el) => el.remove());
   }
 
+  /** 清理沉浸式翻译注入的臃肿 <font> 标签，保留译文文本，替换为干净的 <span> */
+  function cleanImmersiveTranslateMarkup(root) {
+    if (!root || !root.querySelectorAll) return;
+    // 移除段落上的 data-imt-p 属性
+    root.querySelectorAll('[data-imt-p]').forEach((el) => el.removeAttribute('data-imt-p'));
+    // 找到所有沉浸式翻译的 wrapper，提取译文文本，替换为 clean span
+    root.querySelectorAll('font.immersive-translate-target-wrapper').forEach((wrapper) => {
+      const inner = wrapper.querySelector('.immersive-translate-target-inner');
+      const text = inner ? inner.textContent.trim() : '';
+      if (text) {
+        const span = wrapper.ownerDocument.createElement('span');
+        span.className = 'savelite-title-tr';
+        span.textContent = text;
+        // 在 wrapper 前插入换行，然后替换
+        wrapper.parentNode.insertBefore(wrapper.ownerDocument.createElement('br'), wrapper);
+        wrapper.parentNode.replaceChild(span, wrapper);
+      } else {
+        wrapper.remove();
+      }
+    });
+    // 清理残留的空 font 标签（非沉浸式翻译的也可能遗留）
+    root.querySelectorAll('font[data-immersive-translate-translation-element-mark]').forEach((el) => el.remove());
+  }
+
   function stripTrailingPublisherFooterParagraphs(root) {
     if (!root || !root.querySelectorAll) return;
     root.querySelectorAll('p').forEach((p) => {
@@ -681,7 +705,7 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
       }
     };
     let m;
-    const re = /\b(?:src|href|poster)=["']([^"']+)["']/gi;
+    const re = /\b(?:src|href|poster|data)=["']([^"']+)["']/gi;
     while ((m = re.exec(html))) add(m[1]);
     const reSs = /\bsrcset=["']([^"']+)["']/gi;
     while ((m = reSs.exec(html))) {
@@ -698,6 +722,79 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     if (!keys.length) return false;
     const h = haystack.toLowerCase();
     return keys.every((k) => h.includes(k));
+  }
+
+  function resourceKeysFromElement(el, baseUri) {
+    try {
+      return extractResourceKeysFromHtml(el.outerHTML || '', baseUri);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function resourceKeyMatches(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    return (a.length > 18 && b.includes(a)) || (b.length > 18 && a.includes(b));
+  }
+
+  function savedVisualCapsule(el, root) {
+    if (!el || !root || !root.contains(el)) return null;
+    const ownWrap = el.classList?.contains('savelite-interleaved-visual') ? el : null;
+    if (ownWrap) return ownWrap;
+    const wrapped = el.closest('.savelite-interleaved-visual');
+    if (wrapped && root.contains(wrapped)) return wrapped;
+
+    const tag = el.tagName;
+    let cap = null;
+    if (tag === 'IMG') {
+      cap =
+        el.closest('figure, picture, [data-component], [data-module], [data-test="InlineImage" i], [class*="InlineImage" i]') ||
+        el;
+    } else if (tag === 'IFRAME' || tag === 'OBJECT' || tag === 'EMBED') {
+      cap =
+        el.closest(
+          'figure, [data-component], [data-module], [data-test], [class*="embed" i], [class*="Embed" i], [class*="chart" i], [class*="Chart" i], [class*="Wildcard" i]',
+        ) || el;
+    } else {
+      cap = el.closest('figure, picture') || el;
+    }
+    return cap && cap !== root && root.contains(cap) ? cap : null;
+  }
+
+  function collectSavedVisualCapsules(root) {
+    if (!root || !root.querySelectorAll) return [];
+    const raw = [];
+    root
+      .querySelectorAll(
+        '.savelite-interleaved-visual, figure, picture, iframe[src], object[data], embed[src], video, canvas, svg, img[src], img[srcset]',
+      )
+      .forEach((el) => {
+        if (el.closest('header, nav, footer, [role="contentinfo"], [role="navigation"]')) return;
+        const cap = savedVisualCapsule(el, root);
+        if (cap) raw.push(cap);
+      });
+    return dedupeContainedCapsules(raw, root);
+  }
+
+  function findSavedVisualByResourceKeys(savedVisuals, liveKeys, baseUri, used) {
+    if (!liveKeys || !liveKeys.length) return null;
+    let best = null;
+    let bestScore = 0;
+    savedVisuals.forEach((candidate) => {
+      if (!candidate || used.has(candidate)) return;
+      const candidateKeys = resourceKeysFromElement(candidate, baseUri);
+      if (!candidateKeys.length) return;
+      let score = 0;
+      liveKeys.forEach((lk) => {
+        if (candidateKeys.some((ck) => resourceKeyMatches(lk, ck))) score += 1;
+      });
+      if (score > bestScore) {
+        best = candidate;
+        bestScore = score;
+      }
+    });
+    return bestScore > 0 ? best : null;
   }
 
   function iframeVisualCapsule(ifr) {
@@ -947,7 +1044,7 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
   function countBodyParagraphsBeforeVisual(visualEl, liveShell) {
     let n = 0;
     try {
-      liveShell.querySelectorAll('p[data-component="paragraph"]').forEach((p) => {
+      listArticleBodyParagraphsInRoot(liveShell).forEach((p) => {
         if (p.closest('nav, footer, [role="contentinfo"]')) return;
         if (p.compareDocumentPosition(visualEl) & Node.DOCUMENT_POSITION_FOLLOWING) n++;
       });
@@ -1000,12 +1097,56 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     return root.querySelector('section');
   }
 
+  function findFirstArticleParagraph(root) {
+    const paras = listArticleBodyParagraphsInRoot(root);
+    if (paras.length) return paras[0];
+    return root.querySelector('p');
+  }
+
   function findTailFallbackInsertPoint(root) {
     const junk = root.querySelector('h3#article-topics-list, [id="article-topics-list"]');
     if (junk && junk.parentNode) return junk;
     const nav = root.querySelector('nav[aria-labelledby="article-topics-list"]');
     if (nav && nav.parentNode) return nav;
     return null;
+  }
+
+  function placeVisualNearOriginalParagraph(visualEl, parsedDoc, saveliteRoot, payload, state) {
+    const anchor = findSavedParagraphForVisual(saveliteRoot, payload.fp, payload.ordinal);
+    if (anchor && anchor.parentNode && !visualEl.contains(anchor)) {
+      const ref = state.lastAfterByPara.get(anchor) || anchor;
+      if (ref !== visualEl && ref.parentNode && !visualEl.contains(ref)) {
+        ref.insertAdjacentElement('afterend', visualEl);
+      }
+      state.lastAfterByPara.set(anchor, visualEl);
+      return;
+    }
+
+    if (payload.ordinal === 0) {
+      const intro = findIntroSectionForEarlyVisual(saveliteRoot);
+      if (intro && intro.parentNode && !visualEl.contains(intro)) {
+        const ref = state.lastAfterIntro || intro;
+        if (ref !== visualEl && ref.parentNode && !visualEl.contains(ref)) {
+          ref.insertAdjacentElement('afterend', visualEl);
+        }
+        state.lastAfterIntro = visualEl;
+        return;
+      }
+      const firstPara = findFirstArticleParagraph(saveliteRoot);
+      if (firstPara && firstPara.parentNode && !visualEl.contains(firstPara)) {
+        firstPara.parentNode.insertBefore(visualEl, firstPara);
+        state.lastAfterIntro = visualEl;
+        return;
+      }
+    }
+
+    if (state.tailFallback && state.tailFallback.parentNode && !visualEl.contains(state.tailFallback)) {
+      state.tailFallback.parentNode.insertBefore(visualEl, state.tailFallback);
+      return;
+    }
+
+    const page = saveliteRoot.querySelector('[id^="readability-page"]') || saveliteRoot;
+    if (page !== visualEl && !visualEl.contains(page)) page.appendChild(visualEl);
   }
 
   function injectMissedVisualsFromLivePage(parsedDoc, saveliteRoot, liveDocument, opts) {
@@ -1018,6 +1159,8 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     const capsules = collectMissedVisualCapsules(liveShell).filter((el) => !shouldSkipEconomistFigureNearInfographic(el));
     if (!capsules.length) return;
     const baseUri = liveDocument.baseURI || liveDocument.URL || '';
+    const savedVisuals = collectSavedVisualCapsules(saveliteRoot);
+    const usedSavedVisuals = new Set();
     const seenSig = new Set();
     const payloads = [];
     capsules.forEach((el) => {
@@ -1028,51 +1171,37 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
         return;
       }
       if (!html || html.length < 45 || html.length > 480000) return;
-      if (isSnippetRedundantWithExtracted(html, haystack)) return;
       const keys = extractResourceKeysFromHtml(html, baseUri);
       const sig = keys.sort().join('|') || html.replace(/\s+/g, '').slice(0, 380);
       if (seenSig.has(sig)) return;
       seenSig.add(sig);
+      const existing = findSavedVisualByResourceKeys(savedVisuals, keys, baseUri, usedSavedVisuals);
+      if (existing) usedSavedVisuals.add(existing);
+      if (!existing && isSnippetRedundantWithExtracted(html, haystack)) return;
       let top = 0;
       try {
         top = el.getBoundingClientRect().top || 0;
       } catch (_) {}
       const fp = lastParagraphFingerprintBeforeVisual(el, liveShell);
       const ordinal = countBodyParagraphsBeforeVisual(el, liveShell);
-      payloads.push({ html, top, fp, ordinal });
+      payloads.push({ html, top, fp, ordinal, existing });
     });
     if (!payloads.length) return;
     payloads.sort((a, b) => a.top - b.top);
-    const lastAfterByPara = new Map();
-    let lastAfterIntro = null;
-    const tailFallback = findTailFallbackInsertPoint(saveliteRoot);
+    const state = {
+      lastAfterByPara: new Map(),
+      lastAfterIntro: null,
+      tailFallback: findTailFallbackInsertPoint(saveliteRoot),
+    };
     payloads.forEach((pl) => {
-      const wrap = parsedDoc.createElement('div');
-      wrap.className = 'savelite-interleaved-visual';
-      wrap.setAttribute('aria-label', 'Chart or visual');
-      wrap.innerHTML = pl.html;
-      const anchor = findSavedParagraphForVisual(saveliteRoot, pl.fp, pl.ordinal);
-      if (anchor && anchor.parentNode) {
-        const ref = lastAfterByPara.get(anchor) || anchor;
-        ref.insertAdjacentElement('afterend', wrap);
-        lastAfterByPara.set(anchor, wrap);
-        return;
+      let visualEl = pl.existing;
+      if (!visualEl) {
+        visualEl = parsedDoc.createElement('div');
+        visualEl.className = 'savelite-interleaved-visual';
+        visualEl.setAttribute('aria-label', 'Chart or visual');
+        visualEl.innerHTML = pl.html;
       }
-      if (pl.ordinal === 0) {
-        const intro = findIntroSectionForEarlyVisual(saveliteRoot);
-        if (intro && intro.parentNode) {
-          const ref = lastAfterIntro || intro;
-          ref.insertAdjacentElement('afterend', wrap);
-          lastAfterIntro = wrap;
-          return;
-        }
-      }
-      if (tailFallback && tailFallback.parentNode) {
-        tailFallback.parentNode.insertBefore(wrap, tailFallback);
-        return;
-      }
-      const page = saveliteRoot.querySelector('[id^="readability-page"]') || saveliteRoot;
-      page.appendChild(wrap);
+      placeVisualNearOriginalParagraph(visualEl, parsedDoc, saveliteRoot, pl, state);
     });
   }
 
@@ -1194,11 +1323,13 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
       if (!root) return null;
 
       stripExtensionArtifacts(doc);
+      cleanImmersiveTranslateMarkup(root);
       removeArticleJunk(root);
       removeCnbcDupArticleHeaderFromRoot(root);
       tryReplaceWithLiveCnbcArticleBody(doc, root, document);
       injectMissedVisualsFromLivePage(doc, root, document, opts);
       pruneSaveliteInterleavedGarbage(root, pageUrl);
+      cleanImmersiveTranslateMarkup(root);
       removeArticleJunk(root);
       const liveShellCharts =
         document.querySelector(
@@ -1315,6 +1446,7 @@ ${styleBlock}
     });
 
     stripExtensionArtifacts(doc);
+    cleanImmersiveTranslateMarkup(doc);
     if (opts.removeAds) removeArticleJunk(doc);
 
     const walker = doc.createTreeWalker(doc.body || doc, NodeFilter.SHOW_COMMENT);
@@ -1341,6 +1473,7 @@ ${styleBlock}
   window.__saveLiteResult = {
     html: out.html,
     size: new Blob([out.html]).size,
+    pageTitle: document.title || '',
     suggestedFilenameBase: out.suggestedFilenameBase || '',
   };
 })();

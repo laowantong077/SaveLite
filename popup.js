@@ -1,13 +1,50 @@
-function safeDownloadBasename(preferred, fallback, maxLen = 120) {
+function truncateUtf8(value, maxBytes) {
+  const encoder = new TextEncoder();
+  let out = '';
+  let bytes = 0;
+  for (const ch of value) {
+    const len = encoder.encode(ch).length;
+    if (bytes + len > maxBytes) break;
+    out += ch;
+    bytes += len;
+  }
+  return out;
+}
+
+function safeDownloadBasename(preferred, fallback, maxLen = 180, maxBytes = 220) {
   let s =
     (preferred != null && String(preferred).trim()) ||
     (fallback != null && String(fallback).trim()) ||
     'page';
   s = String(s).replace(/\s+/g, ' ').trim();
+  s = s.replace(/%/g, '％');
   // Windows/macOS/Linux 文件名非法字符
-  s = s.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim();
-  s = s.replace(/^[\s._]+|[\s._]+$/g, '').substring(0, maxLen);
+  s = s.replace(/[<>:"/\\|?*\x00-\x1f\u202a-\u202e]/g, '_').trim();
+  // 去掉末尾的中英文句号（可能干扰扩展名识别）
+  s = s.replace(/[.。．]+$/g, '').trim();
+  s = truncateUtf8(s.replace(/^[\s._]+|[\s._]+$/g, '').substring(0, maxLen), maxBytes).trim();
   return s || 'page';
+}
+
+function savedHtmlTitle(html) {
+  const match = String(html || '').match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  if (!match) return '';
+  const textarea = document.createElement('textarea');
+  textarea.innerHTML = match[1].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return textarea.value.trim();
+}
+
+function downloadHtml(html, filename) {
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
 document.getElementById('batchBtn').addEventListener('click', () => {
@@ -67,14 +104,10 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
     const sizeMB = (data.size / 1024 / 1024).toFixed(1);
     const sizeText = data.size > 1024 * 1024 ? `${sizeMB} MB` : `${sizeKB} KB`;
 
-    const basename = safeDownloadBasename(data.suggestedFilenameBase, tab.title);
-    let filename = `${basename}.html`;
+    const basename = safeDownloadBasename(savedHtmlTitle(data.html) || data.pageTitle || tab.title, data.suggestedFilenameBase);
+    let filename = basename.endsWith('.html') ? basename : `${basename}.html`;
 
-    chrome.runtime.sendMessage({
-      action: 'download',
-      html: data.html,
-      filename: filename,
-    });
+    downloadHtml(data.html, filename);
 
     status.className = 'status success';
     status.textContent = `已保存 (${sizeText})`;
