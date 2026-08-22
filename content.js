@@ -18,8 +18,35 @@
   const SAVE_LITE_ALLOWED_EMBEDS =
     /\/\/(www\.)?((dailymotion|youtube|youtube-nocookie|player\.vimeo|v\.qq)\.com|(archive|upload\.wikimedia)\.org|player\.twitch\.tv)|datawrapper\.dwcdn\.net|datawrapper\.de\/embed|\bflo\.uri\.sh\b|public\.flourish\.studio|flourish\.studio\/embed|observablehq\.com\/embed|(?:chart-studio\.)?plotly\.com|\/plotly\.com\/~|ourworldindata\.org\/grapher|\b(e\.)?infogram\.com|public\.tableau\.com|\.tableau\.com\/embed|lookerstudio\.google\.com\/embed|data\.studio\.google\.com\/embed|tradingeconomics\.com\/embed|graphics\.reuters\.com|\/graphics\/|google\.com\/maps\/embed|bing\.com\/maps\/embed|cdn\.statcdn\.com|\/embed\/chart|statista\.com\/chart|\/interactive\/\d{4}\/\d{2}\/|infographics\.economist\.com|economist(?:cdn)?\.com[^\s"']{0,280}(graphic|slideshow|embedded|interactive|chart|viz|\/assets|\/slideshow)|economistcdn\.net|economist\.com\/(interactive|graphs|graphic|graphics)|bloomberg\.com\/graphics|axios\.com\/visuals|nzz\.ch\/interactive|[\w.-]+\.github\.io\/[^"'\s]*(?:chart|viz)|\/ai2html\//i;
 
+  const ARTICLE_TAIL_SELECTORS = [
+    '[data-component*="onward-journey" i]',
+    '[data-trackable*="onward-journey" i]',
+    '[class*="onward-journey" i]',
+    '#onward-journey-heading',
+    '#onward-journey-collection',
+    '[class*="standalone-teaser" i]',
+    '[class*="o-teaser" i]',
+    '[class*="magnet-cta" i]',
+    '[data-trackable="magnet-cta"]',
+    '[id*="article-topics-list" i]',
+    'nav[aria-labelledby*="article-topics-list" i]',
+    '[id*="comments-anchor" i]',
+    '[class*="article__content-sign-up" i]',
+    /* CoinDesk / Next.js 模块化页：正文末尾的「相关资产表 / 底部推荐流 / 正文结束标记」 */
+    '[data-module-name="asset-mentioned-table"]',
+    '[data-module-name="article-bottom-news"]',
+    '[data-article-body-end]',
+    /* 巴伦 / 道琼斯系：文末「相关文章」推荐轨（index-module 系列容器、teaser 缩略图卡） */
+    '[class*="index-module" i]',
+    '[data-testid*="teaser" i]',
+    '[class*="recirc" i]',
+    '[class*="most-popular" i]',
+    '[aria-label*="Most Popular" i]',
+  ];
+
   /** 正文中仍可能出现的推荐/广告块（Readability 之后二次剔除） */
   const ARTICLE_JUNK_SELECTORS = [
+    ...ARTICLE_TAIL_SELECTORS,
     '[id^="taboola"]', '[class*="taboola" i]', '[id*="taboola-" i]',
     '[id^="outbrain"]', '[class*="OUTBRAIN" i]', '[class*="outbrain" i]',
     '[class*="promo-module" i]', '[data-testid*="recirc" i]',
@@ -63,9 +90,21 @@
     '[data-test="VideoPlaceHolder"]',
     '[id*="Placeholder-ArticleBody-Video" i]',
     '[class*="InlineChart" i]',
+    /* 巴伦 / WSJ：首段里的行情徽章（AMZN、+4.58% 这类 chiclet 链接），不是正文文字 */
+    'a[data-testid="chiclet"]',
+    /* 巴伦推荐轨缩略图本体（容器被洗掉时兜底） */
+    'img[class*="index-module_image" i]',
     /* CNBC 文内行情折叠副本（无障碍图表回退块） */
     'div[role="button"][tabindex] svg title',
     'img[alt*="hide content" i]',
+    /* 沉浸式翻译的浮动按钮 / 字幕窗（译文本身保留，只去 UI 残留） */
+    '.immersive-translate-quick-button-container',
+    '#immersive-translate-caption-window',
+    '#immersive-translatequick-button',
+    /* 视频广告 iframe（Google IMA DAI）及广告壳 */
+    'iframe[src*="imasdk.googleapis.com" i]',
+    'iframe[title*="advertisement" i]',
+    '#ad-ui',
   ];
 
   function getOptions() {
@@ -87,6 +126,7 @@ img,picture,video{max-width:100%;height:auto}
 figure{margin:1.25em 0}
 figure iframe,article iframe{max-width:100%;width:100%;min-height:240px;border:0;display:block;margin:1rem 0}
 article svg,figure svg{max-width:100%;height:auto}
+article a svg,article button svg{width:1em;height:1em;max-width:1em;max-height:1em;vertical-align:-0.125em}
 object,embed{max-width:100%}
 blockquote{margin:1em 0;padding-left:1em;border-left:3px solid #ccc;color:#444}
 .savelite-interleaved-visual{padding:0;margin:1rem 0 .75rem}
@@ -97,6 +137,7 @@ blockquote{margin:1em 0;padding-left:1em;border-left:3px solid #ccc;color:#444}
 pre,code{font-family:ui-monospace,monospace;font-size:0.9em}
 table{border-collapse:collapse;max-width:100%}
 th,td{border:1px solid #ddd;padding:0.35em 0.5em}
+[data-testid^="paragraph-"]>p:not(:only-child){display:inline;margin:0}
 a{color:#0b57d0}`;
     }
     return `body{font-family:Charter,"Iowan Old Style","Georgia",serif;line-height:1.7;font-size:18px;max-width:40rem;margin:0 auto;padding:1.5rem 1rem;color:#222;background:#faf9f7}
@@ -107,6 +148,7 @@ article img,picture,video{max-width:100%;height:auto}
 figure{margin:1.5em 0}
 figure iframe,article iframe{max-width:100%;width:100%;min-height:260px;border:0;display:block;margin:1.25rem 0;background:#f6f6f4}
 article svg,figure svg{max-width:100%;height:auto}
+article a svg,article button svg{width:1em;height:1em;max-width:1em;max-height:1em;vertical-align:-0.125em}
 object,embed{max-width:100%}
 figcaption{font-family:system-ui,-apple-system,sans-serif;font-size:0.8rem;color:#666;margin-top:0.35em}
 blockquote{margin:1.25em 0;padding-left:1rem;border-left:4px solid #c9a962;color:#444;font-style:italic}
@@ -119,6 +161,7 @@ blockquote{margin:1.25em 0;padding-left:1rem;border-left:4px solid #c9a962;color
 pre{overflow:auto;background:#f4f4f2;padding:1rem;border-radius:6px;font-size:0.88em}
 table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:0.95em}
 th,td{border:1px solid #ddd;padding:0.45em 0.6em;text-align:left}
+[data-testid^="paragraph-"]>p:not(:only-child){display:inline;margin:0}
 a{color:#0b57d0;text-decoration-skip-ink:auto}`;
   }
 
@@ -126,30 +169,6 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     root.querySelectorAll('script, noscript').forEach((el) => el.remove());
     root.querySelectorAll('link[href*="chrome-extension:"], link[href*="moz-extension:"]').forEach((el) => el.remove());
     root.querySelectorAll('iframe[src*="chrome-extension:"], iframe[src*="moz-extension:"]').forEach((el) => el.remove());
-  }
-
-  /** 清理沉浸式翻译注入的臃肿 <font> 标签，保留译文文本，替换为干净的 <span> */
-  function cleanImmersiveTranslateMarkup(root) {
-    if (!root || !root.querySelectorAll) return;
-    // 移除段落上的 data-imt-p 属性
-    root.querySelectorAll('[data-imt-p]').forEach((el) => el.removeAttribute('data-imt-p'));
-    // 找到所有沉浸式翻译的 wrapper，提取译文文本，替换为 clean span
-    root.querySelectorAll('font.immersive-translate-target-wrapper').forEach((wrapper) => {
-      const inner = wrapper.querySelector('.immersive-translate-target-inner');
-      const text = inner ? inner.textContent.trim() : '';
-      if (text) {
-        const span = wrapper.ownerDocument.createElement('span');
-        span.className = 'savelite-title-tr';
-        span.textContent = text;
-        // 在 wrapper 前插入换行，然后替换
-        wrapper.parentNode.insertBefore(wrapper.ownerDocument.createElement('br'), wrapper);
-        wrapper.parentNode.replaceChild(span, wrapper);
-      } else {
-        wrapper.remove();
-      }
-    });
-    // 清理残留的空 font 标签（非沉浸式翻译的也可能遗留）
-    root.querySelectorAll('font[data-immersive-translate-translation-element-mark]').forEach((el) => el.remove());
   }
 
   function stripTrailingPublisherFooterParagraphs(root) {
@@ -169,7 +188,191 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     });
   }
 
+  /**
+   * Reuters/Arc Publishing 等站点在「行情代码」链接末尾会插入一个仅供屏幕阅读器使用的
+   * <span>, opens new tab</span>（或嵌套形式），标注该链接会在新标签页打开。
+   * 保存为静态 HTML 后原站的视觉隐藏 CSS 丢失，这段文本会在每个股票代码后面重复出现
+   * （如 "(MU.O), opens new tab"），把正文挤得很乱。这里按精确文本匹配把它去掉，
+   * 不影响链接里其余的可见文字（例如 "Purchase Licensing Rights, opens new tab" 中的 "Rights"）。
+   */
+  function stripOpensNewTabHints(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('a[data-testid="Link"] span').forEach((span) => {
+      try {
+        const t = (span.textContent || '').replace(/\s+/g, ' ').trim();
+        if (/^,?\s*opens new tab$/i.test(t)) span.remove();
+      } catch (_) {}
+    });
+  }
+
+  function matchesAnySelector(el, selectors) {
+    if (!el) return false;
+    return selectors.some((sel) => {
+      try {
+        return !!(el.matches?.(sel) || el.closest?.(sel) || el.querySelector?.(sel));
+      } catch (_) {
+        return false;
+      }
+    });
+  }
+
+  function trimAfterArticleBody(root) {
+    if (!root || !root.querySelector) return;
+    const body = root.querySelector(
+      'article#article-body, [data-attribute="article-content-body"], [data-component="article-content-body"], .n-content-body.js-article__content-body, [class*="ArticleBody-articleBody" i]',
+    );
+    if (body && body !== root && root.contains(body)) {
+      let cur = body;
+      while (cur && cur !== root) {
+        let sibling = cur.nextSibling;
+        while (sibling) {
+          const next = sibling.nextSibling;
+          sibling.remove();
+          sibling = next;
+        }
+        cur = cur.parentNode;
+      }
+      return;
+    }
+
+    /* CoinDesk：正文容器带 data-article-body-start，结尾带 data-article-body-end（或 data-module-name="article-bottom-news"）。
+       把「正文起点」之后出现的「结束标记」连同它后面的兄弟节点全部砍掉。 */
+    const start = root.querySelector('[data-article-body-start]');
+    if (!start || start === root || !root.contains(start)) return;
+    const END_SEL = '[data-article-body-end], [data-module-name="article-bottom-news"], [data-module-name="asset-mentioned-table"]';
+    let node = start.nextElementSibling;
+    let hops = 0;
+    while (node && hops < 400) {
+      hops += 1;
+      if (node.matches?.(END_SEL) || node.querySelector?.(END_SEL)) {
+        let cur = node;
+        while (cur) {
+          const next = cur.nextElementSibling;
+          cur.remove();
+          cur = next;
+        }
+        return;
+      }
+      node = node.nextElementSibling;
+    }
+  }
+
+  function removeSignupPromptBlocks(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('div, section, aside').forEach((el) => {
+      try {
+        if (
+          el.querySelector(
+            'article#article-body, [data-attribute="article-content-body"], [data-component="article-content-body"], [class*="ArticleBody-articleBody" i]',
+          )
+        ) {
+          return;
+        }
+        const text = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (/^Stay informed with free updates\b/i.test(text) && /(sign up|delivered directly to your inbox|myFT Digest)/i.test(text)) {
+          el.remove();
+        }
+      } catch (_) {}
+    });
+  }
+
+  /**
+   * 视频播放器组件（video.js / 彭博 VideoVodPlayer 等）离线保存后只剩残骸：
+   * 控制条、SVG 按钮、广告 iframe、错误弹层、静音浮层会整块进入剪藏，
+   * 同一张海报图还会在 poster 属性和 .vjs-poster 里重复出现。
+   * 这里把播放器收敛为「海报图 + 图注」的干净 figure；没有海报时整块移除。
+   * 段落里裸放的 <video>（blob: 或 m3u8，离线均播不了）有海报换图、无海报删标签留文字。
+   */
+  function collapseVideoPlayerShells(root) {
+    if (!root || !root.querySelectorAll) return;
+    const PLAYER_SEL = '[data-component*="video" i], [class*="VideoPlayer" i], [class*="VideoVodPlayer" i], .video-js';
+    root.querySelectorAll(PLAYER_SEL).forEach((player) => {
+      try {
+        /* 外层壳先被替换后，内层匹配项已脱离文档，跳过 */
+        if (player !== root && !root.contains(player)) return;
+        /* 壳：优先带 data-component="video-*" 的外层，其次播放器自身 */
+        let shell = player.closest('[data-component*="video" i]');
+        if (!shell || (shell !== root && !root.contains(shell))) shell = player;
+        /* 壳内是 YouTube/Vimeo 等可离线播放的白名单嵌入时，不动它 */
+        const keepEmbed = [...shell.querySelectorAll('iframe[src]')].some((f) =>
+          SAVE_LITE_ALLOWED_EMBEDS.test(f.getAttribute('src') || ''),
+        );
+        if (keepEmbed) return;
+        const posterNode = player.querySelector('video[poster], .vjs-poster img[src], picture img[src], img[src]');
+        const poster = posterNode
+          ? posterNode.getAttribute('poster') || posterNode.getAttribute('src') || ''
+          : '';
+        const captionNode = shell.querySelector('figcaption');
+        const titleText =
+          compactText(player.querySelector('.vjs-title-bar-title')) || compactText(captionNode) || '';
+        const doc = player.ownerDocument;
+        const fig = doc.createElement('figure');
+        if (poster && !/^blob:|^data:/i.test(poster)) {
+          const img = doc.createElement('img');
+          img.setAttribute('src', poster);
+          img.setAttribute('alt', titleText || 'video poster');
+          img.setAttribute('loading', 'lazy');
+          fig.appendChild(img);
+        }
+        if (captionNode) {
+          /* 直接搬走原图注，保留沉浸式翻译的双语标记 */
+          fig.appendChild(captionNode);
+        } else if (titleText) {
+          const fc = doc.createElement('figcaption');
+          fc.textContent = titleText;
+          fig.appendChild(fc);
+        }
+        if (!fig.childNodes.length) {
+          shell.remove();
+          return;
+        }
+        shell.replaceWith(fig);
+      } catch (_) {}
+    });
+    /* 裸 <video>：blob: / m3u8 离线播不了，避免留下一块黑框 */
+    root.querySelectorAll('video').forEach((v) => {
+      try {
+        const src = v.getAttribute('src') || '';
+        const poster = v.getAttribute('poster') || '';
+        const dead = /^blob:/i.test(src) || /\.m3u8(\?|#|$)/i.test(src) || (!src && !v.querySelector('source[src]'));
+        if (!dead) return;
+        if (poster && !/^blob:|^data:/i.test(poster)) {
+          const img = v.ownerDocument.createElement('img');
+          img.setAttribute('src', poster);
+          img.setAttribute('alt', 'video poster');
+          v.replaceWith(img);
+        } else {
+          v.remove();
+        }
+      } catch (_) {}
+    });
+  }
+
+  /**
+   * 巴伦 / WSJ 超链接末尾的「External link」小图标：原站靠 CSS 压成 1em，
+   * 离线后样式丢失，无 width/height 的内联 svg 被 max-width:100% 放大成整页大图标。
+   * 链接/按钮里的小 viewBox 图标一律删除，图表类 SVG 不在 a/button 里，不受影响。
+   */
+  function stripLinkIconSvgs(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('a svg, button svg').forEach((svg) => {
+      try {
+        const label = compactText(svg.querySelector('title, desc')) || svg.getAttribute('aria-label') || '';
+        if (/external\s*link|opens?\s+(in\s+)?(a\s+)?new\s+(tab|window)|新标签|跳转/i.test(label)) {
+          svg.remove();
+          return;
+        }
+        if (svg.getAttribute('width') || svg.getAttribute('height')) return;
+        const vb = (svg.getAttribute('viewBox') || '').trim().replace(/\s+/g, ' ');
+        const m = vb.match(/^0 0 (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)$/);
+        if (m && parseFloat(m[1]) <= 32 && parseFloat(m[2]) <= 32) svg.remove();
+      } catch (_) {}
+    });
+  }
+
   function removeArticleJunk(root) {
+    collapseVideoPlayerShells(root);
+    stripLinkIconSvgs(root);
     removeOfflineWidgetJunk(root);
     ARTICLE_JUNK_SELECTORS.forEach((sel) => {
       try {
@@ -179,6 +382,29 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     removeOfflineWidgetJunk(root);
     pruneEmptyJunkShells(root);
     stripTrailingPublisherFooterParagraphs(root);
+    removeSignupPromptBlocks(root);
+    trimAfterArticleBody(root);
+    stripOpensNewTabHints(root);
+    removeDecorativeBgImages(root);
+  }
+
+  /** 站点装饰位图：CoinDesk /bg/brand-squares.png、/bg/dots-grid.png 这类只是排版点缀，离线保存毫无意义 */
+  function removeDecorativeBgImages(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('img[src*="/images/bg/" i], img[src*="/bg/brand-squares" i], img[src*="/bg/dots-grid" i]').forEach((img) => {
+      try {
+        const cap = img.closest('figure, picture') || img;
+        cap.remove();
+      } catch (_) {}
+    });
+    /* 清掉只剩装饰 img 的 savelite-interleaved-visual 空壳 */
+    root.querySelectorAll('.savelite-interleaved-visual').forEach((w) => {
+      try {
+        if (compactText(w).length > 0) return;
+        if (w.querySelector('img, picture, video, canvas, svg, iframe, object, embed')) return;
+        w.remove();
+      } catch (_) {}
+    });
   }
 
   function compactText(el) {
@@ -688,6 +914,80 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     });
   }
 
+  /**
+   * 经济学人 ai2html 图解：剪藏里只存了 iframe 引用,离线打开时高度是抓取时写死的,
+   * 内容一变矮就留一大片空白;网络或 JS 受限时整块空白。
+   * 这类图解都有固定命名的静态画板 PNG({id}-Artboard_1-700.png),
+   * 剪藏时用 Image() 预加载验证(普通 <img> 加载不受 CORS 限制),
+   * 通过后把 iframe 换成「静态图 + 互动版链接」的 figure,高度自适应、不再有空白。
+   */
+  function economistAi2htmlImgUrl(src) {
+    const m = String(src || '').match(
+      /^https?:\/\/infographics\.economist\.com\/(\d{4})\/([A-Za-z0-9_-]+)\/?(?:[?#].*)?$/i,
+    );
+    if (!m) return '';
+    return `https://infographics.economist.com/${m[1]}/${m[2]}/${m[2]}-Artboard_1-700.png`;
+  }
+
+  function preloadImageOk(url, timeoutMs) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (ok) => {
+        if (!done) {
+          done = true;
+          resolve(ok);
+        }
+      };
+      const timer = setTimeout(() => finish(false), timeoutMs || 5000);
+      const img = new Image();
+      img.onload = () => {
+        clearTimeout(timer);
+        finish(true);
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        finish(false);
+      };
+      img.src = url;
+    });
+  }
+
+  async function embedEconomistAi2htmlImages(html) {
+    if (!html || !/infographics\.economist\.com/i.test(html)) return html;
+    let doc;
+    try {
+      doc = new DOMParser().parseFromString(html, 'text/html');
+    } catch (_) {
+      return html;
+    }
+    const frames = [...doc.querySelectorAll('iframe[src]')].filter((f) => economistAi2htmlImgUrl(f.getAttribute('src')));
+    if (!frames.length) return html;
+    await Promise.all(
+      frames.map(async (frame) => {
+        try {
+          const src = frame.getAttribute('src');
+          const imgUrl = economistAi2htmlImgUrl(src);
+          const ok = await preloadImageOk(imgUrl, 5000);
+          if (!ok) return;
+          const fig = doc.createElement('figure');
+          const img = doc.createElement('img');
+          img.setAttribute('src', imgUrl);
+          img.setAttribute('alt', 'The Economist graphic (static version)');
+          img.setAttribute('loading', 'lazy');
+          fig.appendChild(img);
+          const fc = doc.createElement('figcaption');
+          const a = doc.createElement('a');
+          a.setAttribute('href', src.split(/[?#]/)[0]);
+          a.textContent = '互动版图解(在线) ↗';
+          fc.appendChild(a);
+          fig.appendChild(fc);
+          frame.replaceWith(fig);
+        } catch (_) {}
+      }),
+    );
+    return '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+  }
+
   function extractResourceKeysFromHtml(html, baseUri) {
     const keys = [];
     const add = (raw) => {
@@ -705,7 +1005,7 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
       }
     };
     let m;
-    const re = /\b(?:src|href|poster|data)=["']([^"']+)["']/gi;
+    const re = /\b(?:src|href|poster)=["']([^"']+)["']/gi;
     while ((m = re.exec(html))) add(m[1]);
     const reSs = /\bsrcset=["']([^"']+)["']/gi;
     while ((m = reSs.exec(html))) {
@@ -722,79 +1022,6 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     if (!keys.length) return false;
     const h = haystack.toLowerCase();
     return keys.every((k) => h.includes(k));
-  }
-
-  function resourceKeysFromElement(el, baseUri) {
-    try {
-      return extractResourceKeysFromHtml(el.outerHTML || '', baseUri);
-    } catch (_) {
-      return [];
-    }
-  }
-
-  function resourceKeyMatches(a, b) {
-    if (!a || !b) return false;
-    if (a === b) return true;
-    return (a.length > 18 && b.includes(a)) || (b.length > 18 && a.includes(b));
-  }
-
-  function savedVisualCapsule(el, root) {
-    if (!el || !root || !root.contains(el)) return null;
-    const ownWrap = el.classList?.contains('savelite-interleaved-visual') ? el : null;
-    if (ownWrap) return ownWrap;
-    const wrapped = el.closest('.savelite-interleaved-visual');
-    if (wrapped && root.contains(wrapped)) return wrapped;
-
-    const tag = el.tagName;
-    let cap = null;
-    if (tag === 'IMG') {
-      cap =
-        el.closest('figure, picture, [data-component], [data-module], [data-test="InlineImage" i], [class*="InlineImage" i]') ||
-        el;
-    } else if (tag === 'IFRAME' || tag === 'OBJECT' || tag === 'EMBED') {
-      cap =
-        el.closest(
-          'figure, [data-component], [data-module], [data-test], [class*="embed" i], [class*="Embed" i], [class*="chart" i], [class*="Chart" i], [class*="Wildcard" i]',
-        ) || el;
-    } else {
-      cap = el.closest('figure, picture') || el;
-    }
-    return cap && cap !== root && root.contains(cap) ? cap : null;
-  }
-
-  function collectSavedVisualCapsules(root) {
-    if (!root || !root.querySelectorAll) return [];
-    const raw = [];
-    root
-      .querySelectorAll(
-        '.savelite-interleaved-visual, figure, picture, iframe[src], object[data], embed[src], video, canvas, svg, img[src], img[srcset]',
-      )
-      .forEach((el) => {
-        if (el.closest('header, nav, footer, [role="contentinfo"], [role="navigation"]')) return;
-        const cap = savedVisualCapsule(el, root);
-        if (cap) raw.push(cap);
-      });
-    return dedupeContainedCapsules(raw, root);
-  }
-
-  function findSavedVisualByResourceKeys(savedVisuals, liveKeys, baseUri, used) {
-    if (!liveKeys || !liveKeys.length) return null;
-    let best = null;
-    let bestScore = 0;
-    savedVisuals.forEach((candidate) => {
-      if (!candidate || used.has(candidate)) return;
-      const candidateKeys = resourceKeysFromElement(candidate, baseUri);
-      if (!candidateKeys.length) return;
-      let score = 0;
-      liveKeys.forEach((lk) => {
-        if (candidateKeys.some((ck) => resourceKeyMatches(lk, ck))) score += 1;
-      });
-      if (score > bestScore) {
-        best = candidate;
-        bestScore = score;
-      }
-    });
-    return bestScore > 0 ? best : null;
   }
 
   function iframeVisualCapsule(ifr) {
@@ -859,11 +1086,28 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     return assetMax - slugTs >= 12 * MS_PER_DAY;
   }
 
+  /** 视频播放器残骸判定：含 video.js / data-component="video-*" 结构且没有白名单可播放嵌入 */
+  function isVideoPlayerWreck(el) {
+    if (!el || !el.querySelector) return false;
+    const SEL = '.video-js, [class*="VideoPlayer" i], [class*="VideoVodPlayer" i], [data-component*="video" i]';
+    const hit = el.matches?.(SEL) || el.querySelector(SEL);
+    if (!hit) return false;
+    const keepEmbed = [...el.querySelectorAll('iframe[src]')].some((f) =>
+      SAVE_LITE_ALLOWED_EMBEDS.test(f.getAttribute('src') || ''),
+    );
+    return !keepEmbed;
+  }
+
   /** 侧栏热门、文内 RelatedQuotes、作者/分享条、整段重复 ArticleBody 等，不可当「回补插图」 */
   function shouldSkipParasiticVisualCapsule(el, liveRoot) {
     if (!el || !liveRoot || !liveRoot.contains(el)) return true;
     try {
+      /* 视频播放器组件：离线只剩控制条/广告残骸，正文图由 Readability 前的收敛负责 */
+      if (isVideoPlayerWreck(el)) return true;
       if (el.closest('aside[role="complementary"], nav, footer, [role="contentinfo"], [role="navigation"]')) return true;
+      if (matchesAnySelector(el, ARTICLE_TAIL_SELECTORS)) return true;
+      const tailText = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (/^(Latest on|Follow the topics|Useful links|Comments|Reuse this content)\b/i.test(tailText)) return true;
       if (
         el.closest(
           '[class*="MostPopular" i], [class*="TrendingNow" i], [data-test*="trending" i], [aria-label*="Trending now" i], [aria-label*="trending" i]',
@@ -904,6 +1148,11 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
       }
       if (el.querySelector?.('img[class*="Card-media" i]')) return true;
       if (el.matches?.('img[class*="Card-media" i]')) return true;
+      /* 巴伦推荐轨：index-module_image 缩略图 */
+      if (el.matches?.('img[class*="index-module_image" i]') || el.querySelector?.('img[class*="index-module_image" i]')) return true;
+      /* 图片被「指向另一篇文章」的链接包住 → 推荐位缩略图，不是正文插图 */
+      const teaserLink = el.matches?.('a[href*="/articles/" i]') ? el : el.closest?.('a[href*="/articles/" i]');
+      if (teaserLink && !el.querySelector?.('figcaption')) return true;
       if (
         el.closest('[class*="Card-" i]') &&
         !el.closest('[data-test="InlineImage" i], [id*="InlineImage" i], [class*="InlineImage" i]')
@@ -1009,31 +1258,39 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     }
   }
 
+  /** \u6bb5\u843d\u6307\u7eb9\uff1a\u4fdd\u7559 CJK \u4e0e\u5b57\u6bcd\u6570\u5b57\uff0c\u4e2d\u82f1\u6587\u6b63\u6587\u90fd\u80fd\u53c2\u4e0e\u951a\u70b9\u5339\u914d */
   function normalizeVisualFingerprint(text) {
     return String(text || '')
-      .replace(/[\u3040-\u30ff\u3400-\u9fff\u3000-\u303f\uff00-\uffef]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/[^a-z0-9\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 220);
   }
 
-  function lastParagraphFingerprintBeforeVisual(visualEl, liveShell) {
+  /** \u6b63\u6587\u6bb5\u843d\u5224\u5b9a\uff1a\u6d3b\u9875\u7edf\u8ba1\u4e0e\u4fdd\u5b58\u6587\u68c0\u7d22\u5171\u7528\u540c\u4e00\u6807\u51c6\uff0c\u5e8f\u53f7\u624d\u80fd\u5bf9\u5f97\u4e0a */
+  function isCountableBodyParagraph(p) {
+    if (p.querySelector('time[datetime]')) return false;
+    const t = (p.textContent || '').replace(/\s+/g, ' ').trim();
+    if (t.length < 24) return false;
+    if (/Apr \d|min read|Share\b/i.test(t)) return false;
+    if (p.closest('header, nav, footer, [role="contentinfo"], [role="navigation"]')) return false;
+    return true;
+  }
+
+  function paragraphFingerprintAroundVisual(visualEl, liveShell, side) {
     try {
       if (!liveShell.contains(visualEl)) return '';
       const doc = liveShell.ownerDocument;
       const r = doc.createRange();
       r.selectNodeContents(liveShell);
-      r.setEndBefore(visualEl);
+      if (side === 'before') r.setEndBefore(visualEl);
+      else r.setStartAfter(visualEl);
       const frag = r.cloneContents();
-      let ps = frag.querySelectorAll('p[data-component="paragraph"]');
-      if (!ps.length) ps = frag.querySelectorAll('p');
+      let ps = [...frag.querySelectorAll('p[data-component="paragraph"]')];
+      if (!ps.length) ps = [...frag.querySelectorAll('p')].filter(isCountableBodyParagraph);
       if (!ps.length) return '';
-      const last = ps[ps.length - 1];
-      const raw = last.textContent || '';
+      const raw = (side === 'before' ? ps[ps.length - 1] : ps[0]).textContent || '';
       if (!raw.trim() || raw.length < 18) return '';
       return normalizeVisualFingerprint(raw);
     } catch (_) {
@@ -1041,11 +1298,18 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     }
   }
 
-  function countBodyParagraphsBeforeVisual(visualEl, liveShell) {
+  function listLiveBodyParagraphs(liveShell) {
+    const tagged = [...liveShell.querySelectorAll('p[data-component="paragraph"]')].filter(
+      (p) => !p.closest('nav, footer, [role="contentinfo"]'),
+    );
+    if (tagged.length) return tagged;
+    return [...liveShell.querySelectorAll('p')].filter(isCountableBodyParagraph);
+  }
+
+  function countBodyParagraphsBeforeVisual(visualEl, liveParas) {
     let n = 0;
     try {
-      listArticleBodyParagraphsInRoot(liveShell).forEach((p) => {
-        if (p.closest('nav, footer, [role="contentinfo"]')) return;
+      liveParas.forEach((p) => {
         if (p.compareDocumentPosition(visualEl) & Node.DOCUMENT_POSITION_FOLLOWING) n++;
       });
     } catch (_) {}
@@ -1055,35 +1319,48 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
   function listArticleBodyParagraphsInRoot(root) {
     const tagged = [...root.querySelectorAll('p[data-component="paragraph"]')];
     if (tagged.length) return tagged;
-    return [...root.querySelectorAll('p')].filter((p) => {
-      if (p.querySelector('time[datetime]')) return false;
-      const t = (p.textContent || '').replace(/\s+/g, ' ').trim();
-      if (t.length < 24) return false;
-      if (/Apr \d|min read|Share\b/i.test(t)) return false;
-      if (p.closest('header')) return false;
-      return true;
-    });
+    return [...root.querySelectorAll('p')].filter(isCountableBodyParagraph);
   }
 
-  function findSavedParagraphForVisual(root, fp, paraOrdinal) {
-    const paras = listArticleBodyParagraphsInRoot(root);
-    if (!paras.length) return null;
-    if (fp && fp.length >= 24) {
-      const needle28 = fp.slice(0, 28);
-      const needle36 = fp.slice(0, 36);
-      for (const p of paras) {
-        const pfp = normalizeVisualFingerprint(p.textContent || '');
-        if (needle28.length >= 20 && pfp.includes(needle28)) return p;
-        if (needle36.length >= 28 && pfp.includes(needle36.slice(0, 28))) return p;
-      }
-      for (const p of paras) {
-        const pfp = normalizeVisualFingerprint(p.textContent || '');
-        if (pfp.length >= 28 && fp.includes(pfp.slice(0, 28))) return p;
-      }
+  function buildSavedParagraphIndex(root) {
+    return listArticleBodyParagraphsInRoot(root).map((p) => ({
+      p,
+      fp: normalizeVisualFingerprint(p.textContent || ''),
+    }));
+  }
+
+  /** CJK 无空格、单字信息量大，取更短的前缀即可判定同段 */
+  function fingerprintNeedleMatches(fp, pfp) {
+    if (!fp || !pfp) return false;
+    const cjk = containsCJK(fp);
+    if (fp.length < (cjk ? 12 : 24)) return false;
+    const nLen = cjk ? 14 : 28;
+    const minLen = cjk ? 10 : 20;
+    const needle = fp.slice(0, nLen);
+    if (needle.length >= minLen && pfp.includes(needle)) return true;
+    const rev = pfp.slice(0, nLen);
+    if (rev.length >= minLen && fp.includes(rev)) return true;
+    return false;
+  }
+
+  function findSavedParagraphByFingerprint(savedIndex, fp) {
+    if (!fp) return null;
+    for (const entry of savedIndex) {
+      if (fingerprintNeedleMatches(fp, entry.fp)) return entry.p;
     }
-    if (paraOrdinal >= 1) {
-      const idx = Math.min(Math.max(paraOrdinal - 1, 0), paras.length - 1);
-      return paras[idx];
+    return null;
+  }
+
+  /** 依次用「图前段落指纹 → 图后段落指纹 → 段落序号」在保存文中定位插入点 */
+  function resolveSavedInsertionForVisual(savedIndex, payload) {
+    let p = findSavedParagraphByFingerprint(savedIndex, payload.fp);
+    if (p && p.parentNode) return { node: p, mode: 'after' };
+    p = findSavedParagraphByFingerprint(savedIndex, payload.fpAfter);
+    if (p && p.parentNode) return { node: p, mode: 'before' };
+    if (payload.ordinal >= 1 && savedIndex.length) {
+      const idx = Math.min(Math.max(payload.ordinal - 1, 0), savedIndex.length - 1);
+      const byIdx = savedIndex[idx].p;
+      if (byIdx && byIdx.parentNode) return { node: byIdx, mode: 'after' };
     }
     return null;
   }
@@ -1097,56 +1374,12 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     return root.querySelector('section');
   }
 
-  function findFirstArticleParagraph(root) {
-    const paras = listArticleBodyParagraphsInRoot(root);
-    if (paras.length) return paras[0];
-    return root.querySelector('p');
-  }
-
   function findTailFallbackInsertPoint(root) {
     const junk = root.querySelector('h3#article-topics-list, [id="article-topics-list"]');
     if (junk && junk.parentNode) return junk;
     const nav = root.querySelector('nav[aria-labelledby="article-topics-list"]');
     if (nav && nav.parentNode) return nav;
     return null;
-  }
-
-  function placeVisualNearOriginalParagraph(visualEl, parsedDoc, saveliteRoot, payload, state) {
-    const anchor = findSavedParagraphForVisual(saveliteRoot, payload.fp, payload.ordinal);
-    if (anchor && anchor.parentNode && !visualEl.contains(anchor)) {
-      const ref = state.lastAfterByPara.get(anchor) || anchor;
-      if (ref !== visualEl && ref.parentNode && !visualEl.contains(ref)) {
-        ref.insertAdjacentElement('afterend', visualEl);
-      }
-      state.lastAfterByPara.set(anchor, visualEl);
-      return;
-    }
-
-    if (payload.ordinal === 0) {
-      const intro = findIntroSectionForEarlyVisual(saveliteRoot);
-      if (intro && intro.parentNode && !visualEl.contains(intro)) {
-        const ref = state.lastAfterIntro || intro;
-        if (ref !== visualEl && ref.parentNode && !visualEl.contains(ref)) {
-          ref.insertAdjacentElement('afterend', visualEl);
-        }
-        state.lastAfterIntro = visualEl;
-        return;
-      }
-      const firstPara = findFirstArticleParagraph(saveliteRoot);
-      if (firstPara && firstPara.parentNode && !visualEl.contains(firstPara)) {
-        firstPara.parentNode.insertBefore(visualEl, firstPara);
-        state.lastAfterIntro = visualEl;
-        return;
-      }
-    }
-
-    if (state.tailFallback && state.tailFallback.parentNode && !visualEl.contains(state.tailFallback)) {
-      state.tailFallback.parentNode.insertBefore(visualEl, state.tailFallback);
-      return;
-    }
-
-    const page = saveliteRoot.querySelector('[id^="readability-page"]') || saveliteRoot;
-    if (page !== visualEl && !visualEl.contains(page)) page.appendChild(visualEl);
   }
 
   function injectMissedVisualsFromLivePage(parsedDoc, saveliteRoot, liveDocument, opts) {
@@ -1159,8 +1392,7 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     const capsules = collectMissedVisualCapsules(liveShell).filter((el) => !shouldSkipEconomistFigureNearInfographic(el));
     if (!capsules.length) return;
     const baseUri = liveDocument.baseURI || liveDocument.URL || '';
-    const savedVisuals = collectSavedVisualCapsules(saveliteRoot);
-    const usedSavedVisuals = new Set();
+    const liveParas = listLiveBodyParagraphs(liveShell);
     const seenSig = new Set();
     const payloads = [];
     capsules.forEach((el) => {
@@ -1171,37 +1403,89 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
         return;
       }
       if (!html || html.length < 45 || html.length > 480000) return;
+      if (isSnippetRedundantWithExtracted(html, haystack)) return;
       const keys = extractResourceKeysFromHtml(html, baseUri);
       const sig = keys.sort().join('|') || html.replace(/\s+/g, '').slice(0, 380);
       if (seenSig.has(sig)) return;
       seenSig.add(sig);
-      const existing = findSavedVisualByResourceKeys(savedVisuals, keys, baseUri, usedSavedVisuals);
-      if (existing) usedSavedVisuals.add(existing);
-      if (!existing && isSnippetRedundantWithExtracted(html, haystack)) return;
       let top = 0;
       try {
         top = el.getBoundingClientRect().top || 0;
       } catch (_) {}
-      const fp = lastParagraphFingerprintBeforeVisual(el, liveShell);
-      const ordinal = countBodyParagraphsBeforeVisual(el, liveShell);
-      payloads.push({ html, top, fp, ordinal, existing });
+      const fp = paragraphFingerprintAroundVisual(el, liveShell, 'before');
+      const fpAfter = paragraphFingerprintAroundVisual(el, liveShell, 'after');
+      const ordinal = countBodyParagraphsBeforeVisual(el, liveParas);
+      payloads.push({ html, top, fp, fpAfter, ordinal });
     });
     if (!payloads.length) return;
     payloads.sort((a, b) => a.top - b.top);
-    const state = {
-      lastAfterByPara: new Map(),
-      lastAfterIntro: null,
-      tailFallback: findTailFallbackInsertPoint(saveliteRoot),
-    };
+    const savedIndex = buildSavedParagraphIndex(saveliteRoot);
+    const lastAfterByPara = new Map();
+    let lastAfterIntro = null;
+    const tailFallback = findTailFallbackInsertPoint(saveliteRoot);
     payloads.forEach((pl) => {
-      let visualEl = pl.existing;
-      if (!visualEl) {
-        visualEl = parsedDoc.createElement('div');
-        visualEl.className = 'savelite-interleaved-visual';
-        visualEl.setAttribute('aria-label', 'Chart or visual');
-        visualEl.innerHTML = pl.html;
+      const wrap = parsedDoc.createElement('div');
+      wrap.className = 'savelite-interleaved-visual';
+      wrap.setAttribute('aria-label', 'Chart or visual');
+      wrap.innerHTML = pl.html;
+      const ins = resolveSavedInsertionForVisual(savedIndex, pl);
+      if (ins) {
+        if (ins.mode === 'after') {
+          const ref = lastAfterByPara.get(ins.node) || ins.node;
+          ref.insertAdjacentElement('afterend', wrap);
+          lastAfterByPara.set(ins.node, wrap);
+        } else {
+          ins.node.parentNode.insertBefore(wrap, ins.node);
+        }
+        return;
       }
-      placeVisualNearOriginalParagraph(visualEl, parsedDoc, saveliteRoot, pl, state);
+      if (pl.ordinal === 0) {
+        const intro = findIntroSectionForEarlyVisual(saveliteRoot);
+        if (intro && intro.parentNode) {
+          const ref = lastAfterIntro || intro;
+          ref.insertAdjacentElement('afterend', wrap);
+          lastAfterIntro = wrap;
+          return;
+        }
+        /* 头图：没有 section 结构时放到首段之前，而不是丢去文末 */
+        const firstPara = savedIndex.length ? savedIndex[0].p : null;
+        if (firstPara && firstPara.parentNode) {
+          firstPara.parentNode.insertBefore(wrap, firstPara);
+          return;
+        }
+      }
+      if (tailFallback && tailFallback.parentNode) {
+        tailFallback.parentNode.insertBefore(wrap, tailFallback);
+        return;
+      }
+      const page = saveliteRoot.querySelector('[id^="readability-page"]') || saveliteRoot;
+      page.appendChild(wrap);
+    });
+  }
+
+  /** 文末推荐轨兜底：最后一个实质段落之后若拖着 ≥2 个无文字说明的回补插图块，整串视为「相关文章」缩略图 */
+  function removeTrailingUncaptionedVisualRuns(root) {
+    if (!root || !root.querySelectorAll) return;
+    const parents = new Set();
+    root.querySelectorAll('.savelite-interleaved-visual').forEach((w) => {
+      if (w.parentElement) parents.add(w.parentElement);
+    });
+    parents.forEach((parent) => {
+      try {
+        const kids = [...parent.children];
+        let lastTextIdx = -1;
+        kids.forEach((k, i) => {
+          if (k.classList?.contains('savelite-interleaved-visual')) return;
+          if (compactText(k).length > 40) lastTextIdx = i;
+        });
+        if (lastTextIdx < 0) return;
+        const tail = kids.slice(lastTextIdx + 1);
+        const run = tail.filter((k) => k.classList?.contains('savelite-interleaved-visual'));
+        /* 尾部必须整串都是回补插图块（中间不夹别的元素），且数量 ≥2 才动手 */
+        if (run.length < 2 || run.length !== tail.length) return;
+        const uncaptioned = run.filter((w) => compactText(w).length < 24 && !w.querySelector('figcaption'));
+        if (uncaptioned.length >= 2) uncaptioned.forEach((w) => w.remove());
+      } catch (_) {}
     });
   }
 
@@ -1213,9 +1497,30 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
       (typeof document !== 'undefined' ? document.URL : '');
     rootEl.querySelectorAll('.savelite-interleaved-visual').forEach((w) => {
       try {
+        if (shouldSkipParasiticVisualCapsule(w, rootEl)) {
+          w.remove();
+          return;
+        }
         if (url && shouldSkipEconomistRecircByAssetDate(w, url)) {
           w.remove();
           return;
+        }
+        /* 纯装饰位图：站点里 bg-squares / dots-grid / brand-squares 这类背景修饰，不是正文插图 */
+        const decoImg = w.querySelector('img[src*="/images/bg/" i], img[src*="/bg/brand-squares" i], img[src*="/bg/dots-grid" i]');
+        if (decoImg) {
+          w.remove();
+          return;
+        }
+        /* 胶囊里只剩一张「无 alt 的装饰 img」且没有任何文字，也视为修饰 */
+        const onlyImgs = w.querySelectorAll('img');
+        const textLen = compactText(w).length;
+        if (onlyImgs.length === 1 && textLen === 0) {
+          const alt = (onlyImgs[0].getAttribute('alt') || '').trim();
+          const src = onlyImgs[0].getAttribute('src') || '';
+          if (!alt && /\/(bg|background|decor|pattern)[\/\-.]/i.test(src)) {
+            w.remove();
+            return;
+          }
         }
         /* WSJ 文末推荐轨：picture 内 source[height="74"] 的缩略条，不是正文插图 */
         if (w.querySelector('picture source[height="74"]')) {
@@ -1231,6 +1536,7 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
             '.ArticleBody-articleBody[data-module="ArticleBody"], [data-module="ArticleBody"][id^="RegularArticle-ArticleBody"], [id^="RegularArticle-ArticleBody"][data-module="ArticleBody"]',
           ) ||
           w.querySelector('img[class*="Card-media" i]') ||
+          w.querySelector('img[class*="index-module_image" i]') ||
           w.querySelector(
             'img[class*="Recirculator_image" i], img[src*="/styles/teaser_" i], img[src*="/images/Backgrounds/newsletter" i], img[src*="/images/icons/print-icon" i], img[src*="/images/icons/Gettr_Custom_Icon" i], img[alt*="Newsletter Background" i], img[alt="print-icon" i]',
           ) ||
@@ -1242,6 +1548,7 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
         }
       } catch (_) {}
     });
+    removeTrailingUncaptionedVisualRuns(rootEl);
   }
 
   function countSubstantialArticleParagraphs(container) {
@@ -1300,6 +1607,20 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
     return t;
   }
 
+  function directDownloadHtml(html, filename) {
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'page.html';
+    a.style.display = 'none';
+    (document.body || document.documentElement).appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    return blob.size;
+  }
+
   function tryReadabilityArticle(opts, pageUrl, pageTitle) {
     if (typeof Readability !== 'function') return null;
     const clone = document.cloneNode(true);
@@ -1323,13 +1644,11 @@ a{color:#0b57d0;text-decoration-skip-ink:auto}`;
       if (!root) return null;
 
       stripExtensionArtifacts(doc);
-      cleanImmersiveTranslateMarkup(root);
       removeArticleJunk(root);
       removeCnbcDupArticleHeaderFromRoot(root);
       tryReplaceWithLiveCnbcArticleBody(doc, root, document);
       injectMissedVisualsFromLivePage(doc, root, document, opts);
       pruneSaveliteInterleavedGarbage(root, pageUrl);
-      cleanImmersiveTranslateMarkup(root);
       removeArticleJunk(root);
       const liveShellCharts =
         document.querySelector(
@@ -1446,7 +1765,6 @@ ${styleBlock}
     });
 
     stripExtensionArtifacts(doc);
-    cleanImmersiveTranslateMarkup(doc);
     if (opts.removeAds) removeArticleJunk(doc);
 
     const walker = doc.createTreeWalker(doc.body || doc, NodeFilter.SHOW_COMMENT);
@@ -1469,11 +1787,31 @@ ${styleBlock}
     return { html, suggestedFilenameBase: pageTitle };
   }
 
+  const opts = getOptions();
   const out = cleanHTML();
-  window.__saveLiteResult = {
-    html: out.html,
-    size: new Blob([out.html]).size,
-    pageTitle: document.title || '',
-    suggestedFilenameBase: out.suggestedFilenameBase || '',
-  };
+
+  /* 收尾可能包含异步步骤(经济学人图解换静态图需预加载验证),
+     调用方(popup / batch)读取结果前会 await window.__saveLiteResultReady */
+  window.__saveLiteResultReady = (async () => {
+    if (opts.keepImages !== false) {
+      try {
+        out.html = await embedEconomistAi2htmlImages(out.html);
+      } catch (_) {}
+    }
+
+    let downloadStarted = false;
+    let size = new Blob([out.html]).size;
+
+    if (opts.directDownload) {
+      size = directDownloadHtml(out.html, opts.directFilename || 'page.html');
+      downloadStarted = true;
+    }
+
+    window.__saveLiteResult = {
+      html: downloadStarted ? '' : out.html,
+      size,
+      downloadStarted,
+      suggestedFilenameBase: out.suggestedFilenameBase || '',
+    };
+  })();
 })();

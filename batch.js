@@ -100,9 +100,13 @@ async function processUrl(url, index, total) {
 
     const [{ result: data }] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func: () => {
+      func: async () => {
+        try {
+          if (window.__saveLiteResultReady) await window.__saveLiteResultReady;
+        } catch (_) {}
         const r = window.__saveLiteResult;
         delete window.__saveLiteResult;
+        delete window.__saveLiteResultReady;
         delete window.__saveLiteOptions;
         return r;
       },

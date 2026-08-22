@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SaveLite - 轻量网页保存",
-  "version": "1.3.5",
+  "version": "1.3.8",
   "description": "将网页保存为轻量 HTML，支持单页保存和批量保存",
   "permissions": ["activeTab", "tabs", "downloads", "scripting"],
   "host_permissions": ["https://www.patreon.com/*"],
